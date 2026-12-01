@@ -685,6 +685,8 @@ ws.onmessage = (event) => {
       }
     }
     drawCheck(kingInCheck)
+  } else if (response.type = "promotion") {
+    // FIX
   } else {
     console.log("[Server -> Client]", response);
   }
