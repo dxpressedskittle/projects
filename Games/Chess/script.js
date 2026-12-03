@@ -1,4 +1,9 @@
 // Viewport variables
+
+
+
+
+
 // Canvas setup
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
@@ -187,6 +192,7 @@ joinMatchForm.addEventListener("submit", async (event) => {
   try {
     await joinRoom(requestedRoomCode);
     matchStatus.textContent = `Joined room ${requestedRoomCode} as Black`;
+    gameStartSound.play()
   } catch (error) {
     matchStatus.textContent = error.message;
   } finally {
@@ -682,11 +688,13 @@ ws.onmessage = (event) => {
     for (let x = 0; x < 64; x++) {
       if (board[x] && board[x]?.startsWith(`${response.color}k`)) {
         kingInCheck = board[x]
-      }
+      } // Fix i think
     }
     drawCheck(kingInCheck)
   } else if (response.type = "promotion") {
-    // FIX
+    requestBoard(room.roomCode) // redraw
+  } else if (response.type === "moveAccepted") {
+    moveSound.play()
   } else {
     console.log("[Server -> Client]", response);
   }
