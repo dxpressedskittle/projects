@@ -107,13 +107,16 @@ const gameEndSound = new Audio("UI sounds/game-end.wav");
 const gameStartSound = new Audio("UI sounds/game-start.wav");
 const chessPieceDown = new Audio("UI sounds/chessPieceDown.wav");
 
-const ws = new WebSocket("ws://localhost:8080/game");
+// Only allow a local port override, never forward client keys to an arbitrary host.
+const port = Number(new URLSearchParams(location.search).get("apiPort"));
+const backend = "localhost:" + (Number.isInteger(port) && port > 0 && port <= 65535 ? port : 8080);
+const ws = new WebSocket(`ws://${backend}/game`);
 const connectionParams = new URLSearchParams(window.location.search);
 let roomCode = Number(connectionParams.get("room"));
 let clientKey = Number(connectionParams.get("client"));
 
 async function joinRoom(requestedRoomCode) {
-  const response = await fetch("http://localhost:8080/join", {
+  const response = await fetch(`http://${backend}/join`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(requestedRoomCode),
@@ -135,7 +138,7 @@ async function joinRoom(requestedRoomCode) {
 }
 
 async function createRoom() {
-  const response = await fetch("http://localhost:8080/room", {
+  const response = await fetch(`http://${backend}/room`, {
     method: "POST",
   });
 
@@ -226,7 +229,7 @@ window.chessDebug = () => {
 };
 
 window.chessDebugRooms = async () => {
-  const response = await fetch("http://localhost:8080/debug/rooms");
+  const response = await fetch(`http://${backend}/debug/rooms`);
   if (!response.ok)
     throw new Error(`Could not load server rooms (${response.status})`);
 
