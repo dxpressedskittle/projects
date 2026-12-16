@@ -7,18 +7,10 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <header class="match-controls">
-      <button id="start-match" type="button">Start match</button>
-      <button id="host">Host tournament</button>
-      <label class="timing">Min <input id="minutes" type="number" min="1" max="60" value="5"></label>
-      <label class="timing">+ sec <input id="increment" type="number" min="0" max="30" value="0"></label>
-      <form id="join-match">
-        <input id="nickname" maxlength="24" placeholder="Name (tournament)" aria-label="Tournament name for player">
-        <label for="room-code" hidden>Room code</label>
-        <input id="room-code" name="room" type="text" autocomplete="off" pattern="[a-fA-F0-9]{10}" maxlength="10" placeholder="Room code" required>
-        <button type="submit">Join</button>
-      </form>
-      <output id="match-status" role="status" aria-live="polite">Start or join a match</output>
+    <header>
+      <h1><span aria-hidden="true">♞︎</span>Chess</h1>
+      <output id="match-status" role="status" aria-live="polite"></output>
+      <button id="leave" class="quiet" hidden>Leave</button>
     </header>
     <dialog id="promotion"><form method="dialog"><button value="q">Queen</button><button value="r">Rook</button><button value="b">Bishop</button><button value="n">Knight</button></form></dialog>
     <dialog id="setup">
@@ -26,29 +18,66 @@
         <h2>Host a tournament</h2>
         <label>Event <input name="title" value="School chess" maxlength="24" required></label>
         <label>Your name <input name="player" maxlength="24" required></label>
-        <label>Rounds <input name="rounds" type="number" min="1" max="9" value="3" required></label>
-        <label>Player limit <input name="capacity" type="number" min="2" max="32" value="16" required></label>
+        <label>Max rounds <input name="rounds" type="number" min="1" max="9" value="5" required></label>
+        <label>Player limit <input name="capacity" type="number" min="2" max="32" value="32" required></label>
         <label>Minutes each <input name="minutes" type="number" min="1" max="60" required></label>
         <label>Seconds per move <input name="increment" type="number" min="0" max="30" required></label>
-        <button>Create lobby</button><button type="button" id="cancel">Cancel</button>
+        <small>Try 5 rounds for 20–32 players. With just two players, the first win ends the event.</small>
+        <button>Create lobby</button><button type="button" class="quiet" id="cancel">Cancel</button>
       </form>
     </dialog>
     <main>
-      <canvas id="canvas"></canvas>
-      <aside hidden>
+      <div id="board">
+        <div id="black" class="player" hidden></div>
+        <canvas id="canvas" aria-label="Chessboard"></canvas>
+        <div id="white" class="player" hidden></div>
+      </div>
+      <div id="lobby" class="panel">
+        <form id="join-match">
+          <h2>Join a game</h2>
+          <label>Room code
+            <input id="room-code" name="room" type="text" autocomplete="off" pattern="[a-fA-F0-9]{10}" maxlength="10" placeholder="10-character code" required>
+          </label>
+          <label>Name <small>For tournaments</small>
+            <input id="nickname" maxlength="24" placeholder="Your nickname">
+          </label>
+          <button>Join</button>
+        </form>
+        <div class="create">
+          <h2>New game</h2>
+          <div class="timing">
+            <label>Minutes each<input id="minutes" type="number" min="1" max="60" value="5"></label>
+            <label>Extra seconds<input id="increment" type="number" min="0" max="30" value="0"></label>
+          </div>
+          <button id="start-match" type="button">Start match</button>
+          <button id="host" class="quiet" type="button">Host tournament</button>
+        </div>
+      </div>
+      <aside class="panel" hidden>
         <h2 id="event"></h2>
         <div id="phase"></div>
+        <div id="outcome" hidden></div>
         <div id="invite"><input id="link" readonly aria-label="Invite link"><button id="copy">Copy link</button></div>
         <img id="qr" hidden alt="Scan to join this room">
         <button id="begin" hidden>Start tournament</button>
-        <div id="clocks"><div id="white"></div><div id="black"></div></div>
-        <button id="resign" hidden>Resign</button>
-        <section hidden><h3>Standings</h3><div id="scores"></div></section>
+        <label id="watch-panel" hidden>View board<select id="watch"></select></label>
+        <button class="quiet" id="resign" hidden>Resign</button>
+        <section hidden>
+          <div class="section-head"><h3>Standings</h3><span id="my-rank"></span></div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>#</th><th>Player</th><th>W–D–L</th><th title="Opponent points">Opp</th><th>Pts</th></tr></thead>
+              <tbody id="scores"></tbody>
+            </table>
+          </div>
+          <details>
+            <summary>How scores work</summary>
+            Win or bye +1, draw +½. Ties go to more wins, then the total points of opponents played (Opp). Exact ties share a place. A bye counts for points only.
+          </details>
+        </section>
       </aside>
     </main>
 
     <script src="script.js"></script>
-
-    
 </body>
 </html>
