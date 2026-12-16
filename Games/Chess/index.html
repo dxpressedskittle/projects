@@ -9,14 +9,43 @@
 <body>
     <header class="match-controls">
       <button id="start-match" type="button">Start match</button>
+      <button id="host">Host tournament</button>
+      <label class="timing">Min <input id="minutes" type="number" min="1" max="60" value="5"></label>
+      <label class="timing">+ sec <input id="increment" type="number" min="0" max="30" value="0"></label>
       <form id="join-match">
+        <input id="nickname" maxlength="24" placeholder="Name (tournament)" aria-label="Tournament name for player">
         <label for="room-code" hidden>Room code</label>
-        <input id="room-code" name="room" type="text" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="Room code" required>
+        <input id="room-code" name="room" type="text" autocomplete="off" pattern="[a-fA-F0-9]{10}" maxlength="10" placeholder="Room code" required>
         <button type="submit">Join</button>
       </form>
-      <output id="match-status" role="status" aria-live="polite">Connect to start or join a match</output>
+      <output id="match-status" role="status" aria-live="polite">Start or join a match</output>
     </header>
-    <canvas id="canvas"></canvas>
+    <dialog id="promotion"><form method="dialog"><button value="q">Queen</button><button value="r">Rook</button><button value="b">Bishop</button><button value="n">Knight</button></form></dialog>
+    <dialog id="setup">
+      <form id="settings">
+        <h2>Host a tournament</h2>
+        <label>Event <input name="title" value="School chess" maxlength="24" required></label>
+        <label>Your name <input name="player" maxlength="24" required></label>
+        <label>Rounds <input name="rounds" type="number" min="1" max="9" value="3" required></label>
+        <label>Player limit <input name="capacity" type="number" min="2" max="32" value="16" required></label>
+        <label>Minutes each <input name="minutes" type="number" min="1" max="60" required></label>
+        <label>Seconds per move <input name="increment" type="number" min="0" max="30" required></label>
+        <button>Create lobby</button><button type="button" id="cancel">Cancel</button>
+      </form>
+    </dialog>
+    <main>
+      <canvas id="canvas"></canvas>
+      <aside hidden>
+        <h2 id="event"></h2>
+        <div id="phase"></div>
+        <div id="invite"><input id="link" readonly aria-label="Invite link"><button id="copy">Copy link</button></div>
+        <img id="qr" hidden alt="Scan to join this room">
+        <button id="begin" hidden>Start tournament</button>
+        <div id="clocks"><div id="white"></div><div id="black"></div></div>
+        <button id="resign" hidden>Resign</button>
+        <section hidden><h3>Standings</h3><div id="scores"></div></section>
+      </aside>
+    </main>
 
     <script src="script.js"></script>
 

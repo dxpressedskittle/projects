@@ -8,8 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
-import time
-import urllib.request
+import ipaddress
 
 site = Path(__file__).resolve().parent
 root = site.parent
@@ -29,32 +28,15 @@ def serve(port):
     return http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 
-def chess(web, api):
+def chess(port, host):
+    address = ipaddress.IPv4Address(host)
+    if not address.is_private or address.is_unspecified or address.is_link_local:
+        sys.exit("Use the host computer's private LAN IPv4 address")
     if not Path(bun).is_file():
         sys.exit("Bun missing. Install Bun 1.4.2 and reopen the terminal.")
     run(server, bun, "install", "--frozen-lockfile")
-    with serve(web) as http, subprocess.Popen(
-        [bun, "run", "src/index.ts"], cwd=server, env=dict(os.environ, PORT=str(api))
-    ) as child:
-        try:
-            for _ in range(60):
-                if child.poll() is not None:
-                    sys.exit("Backend stopped. Check the port and log above.")
-                try:
-                    with urllib.request.urlopen(f"http://localhost:{api}/rooms", timeout=1):
-                        break
-                except OSError:
-                    time.sleep(.15)
-            else:
-                sys.exit("Backend did not become ready")
-            print(f"http://127.0.0.1:{web}/Games/Chess/?apiPort={api}", flush=True)
-            http.timeout = .5
-            while child.poll() is None:
-                http.handle_request()
-            sys.exit("Backend exited")
-        finally:
-            if child.poll() is None:
-                child.terminate()
+    subprocess.run([bun, "run", "src/index.ts"], cwd=server, check=True,
+                   env=dict(os.environ, PORT=str(port), CHESS_HOST=str(address)))
 
 
 def prepare():
@@ -91,7 +73,7 @@ def main():
         cmd = sub.add_parser(name)
         cmd.add_argument("--port", type=int, default=3100)
         if name == "chess":
-            cmd.add_argument("--api", type=int, default=3101)
+            cmd.add_argument("--host", default="127.0.0.1")
     sub.add_parser("check")
     sub.add_parser("doctor")
     cmd = sub.add_parser("scan")
@@ -125,7 +107,7 @@ def main():
             print(f"http://127.0.0.1:{a.port}/", flush=True)
             http.serve_forever()
     elif a.action == "chess":
-        chess(a.port, a.api)
+        chess(a.port, a.host)
     elif a.action == "scan":
         prepare()
         run(scanner, python, "Main.py", "--camera", str(a.camera), *(["--debug"] if a.debug else []))
@@ -133,6 +115,7 @@ def main():
         run(site, "node", "--check", "Games/Chess/script.js")
         run(server, bun, "install", "--frozen-lockfile")
         run(server, bun, "run", "tsc", "--noEmit")
+        run(server, bun, "test")
         prepare()
         run(scanner, python, "-m", "pip", "check")
         run(scanner, python, "check_qr.py")

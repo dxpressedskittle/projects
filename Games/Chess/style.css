@@ -87,3 +87,39 @@ button:focus-visible {
     margin-left: 0;
   }
 }
+
+.match-controls { flex-wrap: wrap; }
+#room-code { width: 145px; }
+dialog { border: none; border-radius: 8px; }
+dialog form { flex-wrap: wrap; }
+form[hidden] { display: none; }
+[hidden] { display:none !important; }
+main { display:flex; min-height:0; }
+#canvas { min-width:0; flex:1; }
+.timing input { width:62px; padding:4px; }
+#nickname { width:165px; }
+#settings, aside { display:grid; gap:12px; align-content:start; }
+#settings label, #scores div, #clocks div { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+aside { width:min(315px,37vw); padding:18px; background:white; overflow:auto; overflow-wrap:anywhere; }
+h2,h3 { margin:0 0 6px; }
+#phase { font-size:14px; color:#475b50; }
+#invite { display:flex; gap:4px; }
+#link { min-width:0; flex:1; width:70px; }
+#clocks div { padding:10px; border-radius:6px; background:#efefe9; margin-bottom:4px; }
+#clocks .active { background:#294f3b; color:white; }
+#clocks strong { font: bold 22px monospace; }
+#scores div { padding:8px 0; border-top:1px solid #eee; }
+#scores .me { font-weight:bold; color:#266344; }
+#resign,#cancel { background:#fff; color:#823c32; }
+@media(max-width:740px) {
+  main { flex-direction:column; overflow:auto; }
+  aside { width:100%; overflow:visible; order:-1; padding:8px; gap:5px; }
+  #canvas { min-height:90vw; }
+  #clocks { display:flex; gap:4px; }
+  #clocks div { flex:1; padding:5px; }
+  #clocks strong { font-size:17px; }
+  #scores { max-height:90px; overflow:auto; }
+  form { flex-wrap:wrap; }
+  body { overflow:auto; }
+}
+#qr { width: min(100%, 240px); justify-self:center; image-rendering:pixelated; }
