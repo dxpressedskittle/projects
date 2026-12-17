@@ -99,6 +99,13 @@ button:hover { background:#203759; }
 button:disabled { cursor:default; opacity:.55; }
 .quiet { color:var(--navy); background:transparent; border-color:#c5cfdd; }
 .quiet:hover { background:var(--wash); }
+#room-code { text-transform:uppercase; letter-spacing:.1em; }
+#room-code::placeholder { text-transform:none; letter-spacing:normal; }
+#arrow-tools { display:flex; gap:8px; }
+#arrow-tools button { touch-action:manipulation; }
+#draw-arrows { flex:1; display:flex; justify-content:center; align-items:center; gap:6px; }
+#draw-arrows[aria-pressed=true] { color:white; background:var(--navy); }
+#canvas.drawing { cursor:crosshair; }
 #canvas.dragging { cursor:grabbing; }
 #premove { font-size:14px; color:var(--muted); }
 #cancel-premove { width:100%; background:#fff1ea; border-color:#e9ad97; color:#853915; }

@@ -1,5 +1,9 @@
 const canvas = document.querySelector("canvas");
 const ctx = canvas.getContext("2d");
+const el = id => document.getElementById(id);
+const arrows = new BoardArrows();
+const arrowButton = el("draw-arrows");
+const clearButton = el("clear-arrows");
 const statusLine = document.querySelector("#match-status");
 const start = document.querySelector("#start-match");
 const join = document.querySelector("#join-match");
@@ -127,6 +131,8 @@ function updateMotion(next) {
   preview = null;
 }
 
+const squareCenter = pos => position(indexOfSquare(pos));
+
 function draw() {
   if (!size) return;
   const now = performance.now();
@@ -179,6 +185,7 @@ function draw() {
     }
     repaint();
   }
+  if (arrows.draw(ctx, size, squareCenter, now, reducedMotion.matches)) repaint();
   if (drag) pieceAt(board[indexOfSquare(selected)],drag.x*size,drag.y*size);
 }
 
@@ -206,11 +213,12 @@ async function request(action, extra = {}) {
   return data;
 }
 
-const el = id => document.getElementById(id);
 const setup = el("setup"), settings = el("settings");
-const invite = new URLSearchParams(location.search).get("join");
-if (invite && /^[a-f0-9]{10}$/.test(invite)) {
-  el("room-code").value = invite;
+const roomCode = el("room-code");
+const normalizeCode = code => code.trim().toUpperCase();
+const invite = normalizeCode(new URLSearchParams(location.search).get("join") || "");
+if (invite && new RegExp("^" + roomCode.pattern + "$").test(invite)) {
+  roomCode.value = invite;
   el("nickname").focus();
   statusLine.textContent = "For tournaments, enter your name and press Join";
 }
@@ -351,6 +359,7 @@ function panel() {
   if (el("link").value!==link) el("link").value=link;
 
   boardPicker(g);
+  el("arrow-tools").hidden = !g.ready;
   el("resign").hidden=!g.ready || !!g.result || !!g.watching;
   el("premove").hidden = el("resign").hidden || g.turn === g.color;
   showPremove(g.premove);
@@ -373,6 +382,7 @@ function panel() {
 
 function reset() {
   sessionStorage.removeItem("chess");
+  clearArrows();
   clearSelection();
   slides.length = 0;
   session = game = preview = null;
@@ -380,6 +390,20 @@ function reset() {
   el("copy").textContent="Copy link";
   document.querySelector("main").classList.remove("bye","waiting","finished","watching");
   draw();
+}
+
+function updateBoard(next) {
+  const sameBoard = next.watching === game?.watching && next.round === game?.round;
+  if (sameBoard && next.ply === game.ply && next.result === game.result) return;
+  if (dialog.open) dialog.close("");
+  clearArrows();
+  updateMotion(next);
+  // Keep a gesture in progress if our turn started while the pointer was down.
+  if (selected && sameBoard && next.ply === game.ply + 1 && !next.watching &&
+      !next.result && next.color === next.turn && next.moves.some(m => m.startsWith(selected))) {
+    targets = legalTargets(next, selected);
+    if (pressed?.drag) slides.length = 0;
+  } else clearSelection();
 }
 
 async function sync(action="state", extra={}) {
@@ -409,17 +433,7 @@ async function sync(action="state", extra={}) {
       if (statusLine.textContent.startsWith("Disconnected")) panel();
       return;
     }
-    if (next.watching !== game?.watching || next.round !== game?.round || next.ply !== game?.ply || next.result) {
-      if (dialog.open) dialog.close("");
-      updateMotion(next);
-      // A server update can land between pressing a piece and releasing it.
-      if (selected && next.round === game.round && next.ply === game.ply + 1 &&
-          !next.watching && !next.result && next.color === next.turn &&
-          next.moves.some(m => m.startsWith(selected))) {
-        targets = legalTargets(next, selected);
-        if (pressed?.drag) slides.length = 0;
-      } else clearSelection();
-    }
+    updateBoard(next);
     game = next;
     panel();
     draw();
@@ -459,7 +473,7 @@ el("leave").onclick = async () => {
 };
 join.onsubmit = e => {
   e.preventDefault();
-  if (!session) sync("join",{name:el("nickname").value,code:join.elements.room.value.toLowerCase()});
+  if (!session) sync("join",{name:el("nickname").value,code:normalizeCode(roomCode.value)});
 };
 if (location.pathname.includes("/Games/Chess/")) {
   statusLine.textContent = "Run python dev.py chess and open the address it prints.";
@@ -521,10 +535,48 @@ function pointer(e) {
   return {x:x-.5, y:y-.5, pos};
 }
 
+function arrowControls() {
+  clearButton.disabled = !arrows.lines.size && !arrows.anchor;
+  arrowButton.setAttribute("aria-pressed", String(arrows.enabled));
+  arrowButton.querySelector("span").textContent = arrows.enabled ? "Done drawing" : "Draw arrows";
+  canvas.classList.toggle("drawing", arrows.enabled);
+  repaint();
+}
+
+function clearArrows() {
+  arrows.clear();
+  arrows.enabled = false;
+  arrowControls();
+}
+
+arrowButton.onclick = () => {
+  clearSelection();
+  arrows.anchor = arrows.stroke = null;
+  arrows.enabled = !arrows.enabled;
+  arrowControls();
+};
+clearButton.onclick = clearArrows;
+
+// The board uses pointer events. Keep a touch drag from suppressing the
+// next tap on the drawing controls as part of a native scroll gesture.
+canvas.addEventListener("touchstart", e => {
+  if (arrows.enabled && e.cancelable) e.preventDefault();
+}, { passive:false });
+
 canvas.onpointerdown = e => {
-  if (!game?.ready || game.watching || game.result || pending || !e.isPrimary || e.button !== 0) return;
-  const {pos} = pointer(e);
+  if (!game?.ready || !e.isPrimary || pressed || arrows.stroke || ![0,2].includes(e.button)) return;
+  const point = pointer(e);
+  const {pos} = point;
   if (!pos) return;
+  if (e.button === 2 || arrows.enabled) {
+    clearSelection();
+    arrows.begin(e,point);
+    canvas.setPointerCapture(e.pointerId);
+    repaint();
+    return;
+  }
+  if (arrows.lines.size) clearArrows();
+  if (game.watching || game.result || pending) return;
   slides.length = 0;
   const from = indexOfSquare(pos);
   const own = game.board[from]?.[0] === game.color;
@@ -542,6 +594,11 @@ canvas.onpointerdown = e => {
 };
 
 canvas.onpointermove = e => {
+  if (arrows.stroke?.id === e.pointerId) {
+    arrows.track(pointer(e));
+    repaint();
+    return;
+  }
   if (!pressed?.own || pressed.id !== e.pointerId) return;
   if (!pressed.drag && Math.hypot(e.clientX-pressed.x,e.clientY-pressed.y) < 4) return;
   slides.length = 0;
@@ -551,12 +608,25 @@ canvas.onpointermove = e => {
 };
 
 canvas.onpointercancel = canvas.onlostpointercapture = e => {
+  if (arrows.stroke?.id === e.pointerId) {
+    arrows.stroke = null;
+    repaint();
+    return;
+  }
   if (pressed?.id !== e.pointerId) return;
   clearSelection();
   draw();
 };
 
 canvas.onpointerup = async e => {
+  if (arrows.stroke?.id === e.pointerId) {
+    const point = pointer(e);
+    const {right, moved, from} = arrows.stroke;
+    arrows.finish(point);
+    arrowControls();
+    if (right && !moved && point.pos === from) cancelSelection();
+    return;
+  }
   if (pressed?.id !== e.pointerId || e.button !== 0) return;
   const drop = pointer(e);
   const {drag, toggle} = pressed;
@@ -602,10 +672,9 @@ function cancelSelection() {
     sync("premove",{move:null,ply:game.ply,round:game.round});
 }
 cancelPremove.onclick = cancelSelection;
-canvas.oncontextmenu = e => {
-  e.preventDefault();
-  cancelSelection();
-};
+canvas.oncontextmenu = e => e.preventDefault();
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && !dialog.open && !setup.open) cancelSelection();
+  if (e.key !== "Escape" || dialog.open || setup.open) return;
+  if (arrows.enabled || arrows.stroke || arrows.lines.size) clearArrows();
+  else cancelSelection();
 });
