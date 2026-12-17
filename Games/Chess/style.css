@@ -42,6 +42,8 @@ main {
   aspect-ratio:1;
   border-radius:9px;
   touch-action:none;
+  user-select:none;
+  -webkit-touch-callout:none;
   box-shadow:0 1px 3px #192d4d21,0 8px 20px #20336012;
 }
 .player { display:flex; align-items:center; gap:10px; font-size:17px; font-weight:600; }
@@ -97,6 +99,10 @@ button:hover { background:#203759; }
 button:disabled { cursor:default; opacity:.55; }
 .quiet { color:var(--navy); background:transparent; border-color:#c5cfdd; }
 .quiet:hover { background:var(--wash); }
+#canvas.dragging { cursor:grabbing; }
+#premove { font-size:14px; color:var(--muted); }
+#cancel-premove { width:100%; background:#fff1ea; border-color:#e9ad97; color:#853915; }
+#cancel-premove:hover { background:#ffe1d1; }
 #resign { color:#9b3247; }
 #leave { min-height:36px; padding:6px 12px; }
 :focus-visible { outline:3px solid #527adb; outline-offset:2px; }

@@ -6,7 +6,7 @@ const join = document.querySelector("#join-match");
 const dialog = document.querySelector("#promotion");
 let session = JSON.parse(sessionStorage.getItem("chess") || "null");
 let game, selected, pressed, busy = false, pending = false;
-let size;
+let size, targets = [];
 const square = i => "abcdefgh"[i % 8] + (8 - Math.floor(i / 8));
 const orient = i => !game?.watching && game?.color === "b" ? 63 - i : i;
 const initial = "rnbqkbnrpppppppp                                pppppppprnbqkbnr"
@@ -68,22 +68,83 @@ function pieceAt(piece,x,y) {
   ctx.restore();
 }
 
+const indexOfSquare = s => (8 - Number(s[1])) * 8 + s.charCodeAt(0) - 97;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const slides = [];
+let preview, frame;
+function repaint() {
+  if (!frame) frame = requestAnimationFrame(() => {
+    frame = null;
+    draw();
+  });
+}
+
+function position(id) {
+  const i = orient(id);
+  return {x:i%8, y:Math.floor(i/8)};
+}
+
+// Preview only moves from the server's legal list. The returned board is
+// also the intermediate frame when a move triggers an immediate reply.
+function slide(board, move, drop) {
+  const from = indexOfSquare(move), to = indexOfSquare(move.slice(2));
+  const piece = board[from];
+  const after = board.slice();
+  const moving = [{from, to, start:drop || position(from)}];
+  after[from] = null;
+  after[to] = move[4] ? piece[0]+move[4] : piece;
+  if (piece[1] === "p" && !board[to] && from%8 !== to%8)
+    after[from - from%8 + to%8] = null; // en passant
+  if (piece[1] === "k" && Math.abs(from-to) === 2) {
+    const rook = to > from ? from+3 : from-4;
+    const end = (from+to)/2;
+    moving.push({from:rook, to:end, start:position(rook)});
+    after[end] = board[rook];
+    after[rook] = null;
+  }
+  if (!reducedMotion.matches) {
+    const begin = Math.max(performance.now(), slides.at(-1)?.end || 0);
+    slides.push({board, moving, begin, end:begin+(drop ? 75 : 155)});
+  }
+  return after;
+}
+
+function updateMotion(next) {
+  const same = game?.ready && next.ready && next.round === game.round && next.watching === game.watching;
+  if (!same) slides.length = 0;
+  else if (next.ply > game.ply) {
+    const count = next.ply - game.ply;
+    const moves = count === 1 ? [next.lastMove] :
+      count === 2 && next.replyTo ? [next.replyTo, next.lastMove] : [];
+    let board = game.board;
+    if (preview && preview.move.slice(0,4) === moves[0]?.slice(0,4)) {
+      board = preview.board;
+      moves.shift();
+    } else slides.length = 0;
+    for (const move of moves) board = slide(board, move);
+    if (!next.watching) new Audio("UI sounds/move-self.wav").play().catch(()=>{});
+  }
+  preview = null;
+}
+
 function draw() {
-  const ratio = window.devicePixelRatio || 1;
-  const width = canvas.getBoundingClientRect().width;
-  if (!width) return;
-  canvas.width = canvas.height = Math.round(width*ratio);
-  ctx.scale(canvas.width/width,canvas.height/width);
-  size = width/8;
+  if (!size) return;
+  const now = performance.now();
+  while (slides.length && slides[0].end <= now) slides.shift();
+  const animation = slides[0];
+  const board = animation?.board || preview?.board || game?.board || initial;
+  const drag = pressed?.drag;
+  const queued = game?.premove;
   ctx.font = "bold "+Math.max(9,size*.15)+"px system-ui";
-  const targets = selected ? game.moves.filter(m=>m.startsWith(selected)).map(m=>m.slice(2,4)) : [];
   for (let i=0; i<64; i++) {
     const row = Math.floor(i/8), col = i%8;
     const x = col*size, y = row*size;
-    const id = orient(i), piece = (game?.board || initial)[id], pos = square(id);
+    const id = orient(i), piece = board[id], pos = square(id);
     const dark = (row+col)%2;
     ctx.fillStyle = dark ? "#829bbc" : "#eaf0f8";
     if (game?.lastMove?.includes(pos)) ctx.fillStyle = dark ? "#aaa3df" : "#c8bffa";
+    if (queued && (queued.startsWith(pos) || queued.slice(2,4) === pos))
+      ctx.fillStyle = dark ? "#e79470" : "#ffc49b";
     if (selected === pos) ctx.fillStyle = "#b3dffa";
     if (game?.check && piece === game.turn+"k") ctx.fillStyle = "#f79aa7";
     ctx.fillRect(x,y,size+0.5,size+0.5);
@@ -98,7 +159,8 @@ function draw() {
       ctx.textBaseline="bottom";
       ctx.fillText(pos[0],x+size*.955,y+size*.97);
     }
-    if (piece) pieceAt(piece,x,y);
+    if (piece && !(drag && selected === pos) && !animation?.moving.some(m=>m.from===id))
+      pieceAt(piece,x,y);
     if (targets.includes(pos)) {
       ctx.beginPath();
       ctx.arc(x+size/2,y+size/2,size*(piece ? .44 : .14),0,Math.PI*2);
@@ -108,8 +170,27 @@ function draw() {
       else ctx.fill();
     }
   }
+  if (animation) {
+    const {begin,end,moving} = animation;
+    const t = 1 - Math.pow((end-now)/(end-begin), 3);
+    for (const {from,to,start} of moving) {
+      const dest = position(to);
+      pieceAt(board[from], (start.x+(dest.x-start.x)*t)*size, (start.y+(dest.y-start.y)*t)*size);
+    }
+    repaint();
+  }
+  if (drag) pieceAt(board[indexOfSquare(selected)],drag.x*size,drag.y*size);
 }
-new ResizeObserver(draw).observe(canvas);
+
+new ResizeObserver(() => {
+  const width = canvas.getBoundingClientRect().width;
+  if (!width) return;
+  canvas.width = canvas.height = Math.round(width * (window.devicePixelRatio || 1));
+  ctx.setTransform(canvas.width/width,0,0,canvas.height/width,0,0);
+  size = width/8;
+  draw();
+}).observe(canvas);
+
 async function request(action, extra = {}) {
   const res = await fetch("/game", {
     method:"POST", signal:AbortSignal.timeout(6000),
@@ -271,6 +352,8 @@ function panel() {
 
   boardPicker(g);
   el("resign").hidden=!g.ready || !!g.result || !!g.watching;
+  el("premove").hidden = el("resign").hidden || g.turn === g.color;
+  showPremove(g.premove);
   clocks();
   document.querySelector("section").hidden=!g.title;
   if (g.title) renderStandings(g);
@@ -290,7 +373,9 @@ function panel() {
 
 function reset() {
   sessionStorage.removeItem("chess");
-  session = game = selected = pressed = null;
+  clearSelection();
+  slides.length = 0;
+  session = game = preview = null;
   controls(false);
   el("copy").textContent="Copy link";
   document.querySelector("main").classList.remove("bye","waiting","finished","watching");
@@ -326,14 +411,28 @@ async function sync(action="state", extra={}) {
     }
     if (next.watching !== game?.watching || next.round !== game?.round || next.ply !== game?.ply || next.result) {
       if (dialog.open) dialog.close("");
-      selected = null;
-      if (game && !game.watching && !next.watching && next.ply > game.ply)
-        new Audio("UI sounds/move-self.wav").play().catch(()=>{});
+      updateMotion(next);
+      // A server update can land between pressing a piece and releasing it.
+      if (selected && next.round === game.round && next.ply === game.ply + 1 &&
+          !next.watching && !next.result && next.color === next.turn &&
+          next.moves.some(m => m.startsWith(selected))) {
+        targets = legalTargets(next, selected);
+        if (pressed?.drag) slides.length = 0;
+      } else clearSelection();
     }
     game = next;
     panel();
     draw();
   } catch (error) {
+    if (preview) {
+      preview = null;
+      slides.length = 0;
+      draw();
+    }
+    if (action === "move" || action === "premove") {
+      if (game) showPremove(game.premove);
+      if (session) setTimeout(() => sync(), 0);
+    }
     statusLine.textContent = error instanceof TypeError || error.name === "TimeoutError"
       ? (session ? "Disconnected. Retrying…" : "Start the server with python dev.py chess") : error.message;
   } finally {
@@ -373,37 +472,140 @@ setInterval(() => {
   if (session && !game?.done && (!pending || dialog.open)) sync();
 }, 1000);
 
-function target(e) {
-  const rect = canvas.getBoundingClientRect();
-  const x = Math.floor((e.clientX-rect.left)/size);
-  const y = Math.floor((e.clientY-rect.top)/size);
-  if (x>=0 && x<8 && y>=0 && y<8) return square(orient(y*8+x));
+const cancelPremove = el("cancel-premove");
+function showPremove(move) {
+  cancelPremove.hidden = !move;
+  el("premove").firstElementChild.hidden = !!move;
+  if (move) cancelPremove.textContent = "Cancel premove · "+move.slice(0,2)+" → "+move.slice(2);
 }
+
+// A capture can become possible on the opponent's next move, even on
+// an empty square. Only the server decides whether the reply is legal.
+function canQueue(from, to) {
+  const piece = game.board[from], color = piece[0];
+  const dx = to%8 - from%8, dy = Math.floor(to/8) - Math.floor(from/8);
+  const x = Math.abs(dx), y = Math.abs(dy);
+  if (from === to) return false;
+  switch (piece[1]) {
+    case "p": {
+      const step = color === "w" ? -1 : 1;
+      return (dy === step && x <= 1) ||
+        (dy === step*2 && !x && Math.floor(from/8) === (color === "w" ? 6 : 1));
+    }
+    case "n": return x*y === 2;
+    case "k": return Math.max(x,y) === 1 ||
+      (from === (color === "w" ? 60 : 4) && !y && x === 2 && game.board[dx>0 ? from+3 : from-4] === color+"r");
+    case "r": if (x && y) return false; break;
+    case "b": if (x !== y) return false; break;
+    case "q": if (x && y && x !== y) return false; break;
+  }
+  const step = Math.sign(dx) + 8*Math.sign(dy);
+  for (let i=from+step; i!==to; i+=step) if (game.board[i]) return false;
+  return true;
+}
+
+function clearSelection() {
+  selected = pressed = null;
+  targets = [];
+  canvas.classList.remove("dragging");
+}
+
+function legalTargets(state, from) {
+  return state.moves.filter(m=>m.startsWith(from)).map(m=>m.slice(2,4));
+}
+
+function pointer(e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX-rect.left)/size, y = (e.clientY-rect.top)/size;
+  const pos = x>=0 && x<8 && y>=0 && y<8 ? square(orient(Math.floor(y)*8+Math.floor(x))) : null;
+  return {x:x-.5, y:y-.5, pos};
+}
+
 canvas.onpointerdown = e => {
-  if (!game?.ready || game.watching || game.result || game.turn !== game.color || pending || !e.isPrimary) return;
-  pressed = target(e);
-  if (pressed && game.moves.some(m => m.startsWith(pressed))) selected = pressed;
+  if (!game?.ready || game.watching || game.result || pending || !e.isPrimary || e.button !== 0) return;
+  const {pos} = pointer(e);
+  if (!pos) return;
+  slides.length = 0;
+  const from = indexOfSquare(pos);
+  const own = game.board[from]?.[0] === game.color;
+  const toggle = selected === pos;
+  if (own) {
+    selected = pos;
+    targets = game.turn === game.color
+      ? legalTargets(game,pos)
+      : game.board.flatMap((_,i)=>canQueue(from,i) ? [square(i)] : []);
+  }
+  if (!selected) return;
+  pressed = {id:e.pointerId, own, toggle, x:e.clientX, y:e.clientY};
   canvas.setPointerCapture(e.pointerId);
   draw();
 };
+
+canvas.onpointermove = e => {
+  if (!pressed?.own || pressed.id !== e.pointerId) return;
+  if (!pressed.drag && Math.hypot(e.clientX-pressed.x,e.clientY-pressed.y) < 4) return;
+  slides.length = 0;
+  pressed.drag = pointer(e);
+  canvas.classList.add("dragging");
+  repaint();
+};
+
+canvas.onpointercancel = canvas.onlostpointercapture = e => {
+  if (pressed?.id !== e.pointerId) return;
+  clearSelection();
+  draw();
+};
+
 canvas.onpointerup = async e => {
-  if (!pressed || !selected || !game?.ready || game.watching || !e.isPrimary) return;
+  if (pressed?.id !== e.pointerId || e.button !== 0) return;
+  const drop = pointer(e);
+  const {drag, toggle} = pressed;
   pressed = null;
-  const move = selected + target(e);
-  const options = game.moves.filter(m => m.startsWith(move));
-  if (!options.length) return;
+  canvas.classList.remove("dragging");
+  if (drop.pos === selected && !drag && !toggle) return;
+  const valid = targets.includes(drop.pos);
+  const move = selected + drop.pos;
+  const piece = game.board[indexOfSquare(selected)];
+  clearSelection();
+  draw();
+  if (!valid) return;
+
+  const {ply,round,turn,color} = game;
+  const queue = turn !== color;
   pending = true;
   try {
-    let choice = options[0];
-    if (options.length > 1) {
+    let choice = move;
+    if (piece[1] === "p" && (move[3] === "1" || move[3] === "8")) {
       dialog.returnValue = "";
       dialog.showModal();
       await new Promise(resolve => dialog.onclose = resolve);
       if (!dialog.returnValue) return;
-      choice = move + dialog.returnValue;
+      choice += dialog.returnValue;
     }
-    const {ply,round} = game;
-    while (busy) await new Promise(resolve => setTimeout(resolve,30));
-    if (session && game.ply === ply && game.round===round) await sync("move",{move:choice,ply,round});
+    while (busy) await new Promise(resolve => setTimeout(resolve,20));
+    if (!session || game.ply !== ply || game.round !== round || game.result || game.watching) return;
+    if (queue) {
+      showPremove(choice);
+      await sync("premove",{move:choice,ply,round});
+    } else {
+      preview = {move:choice, board:slide(game.board,choice,drag && drop)};
+      draw();
+      await sync("move",{move:choice,ply,round});
+    }
   } finally { pending = false; }
 };
+
+function cancelSelection() {
+  clearSelection();
+  draw();
+  if (!cancelPremove.hidden && game?.ready && !game.result && !game.watching && game.turn !== game.color)
+    sync("premove",{move:null,ply:game.ply,round:game.round});
+}
+cancelPremove.onclick = cancelSelection;
+canvas.oncontextmenu = e => {
+  e.preventDefault();
+  cancelSelection();
+};
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !dialog.open && !setup.open) cancelSelection();
+});
