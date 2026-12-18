@@ -112,7 +112,8 @@ def main():
         prepare()
         run(scanner, python, "Main.py", "--camera", str(a.camera), *(["--debug"] if a.debug else []))
     else:
-        run(site, "node", "--check", "Games/Chess/script.js")
+        for script in ("arrows.js", "bots.js", "script.js"):
+            run(site, "node", "--check", "Games/Chess/" + script)
         run(server, bun, "install", "--frozen-lockfile")
         run(server, bun, "run", "tsc", "--noEmit")
         run(server, bun, "test")

@@ -3,7 +3,7 @@ const ctx = canvas.getContext("2d");
 const el = id => document.getElementById(id);
 const arrows = new BoardArrows();
 const arrowButton = el("draw-arrows");
-const clearButton = el("clear-arrows");
+const inks = el("inks");
 const statusLine = document.querySelector("#match-status");
 const start = document.querySelector("#start-match");
 const join = document.querySelector("#join-match");
@@ -88,16 +88,17 @@ function position(id) {
   return {x:i%8, y:Math.floor(i/8)};
 }
 
-// Preview only moves from the server's legal list. The returned board is
-// also the intermediate frame when a move triggers an immediate reply.
-function slide(board, move, drop) {
+// Apply a move to a copy for animation or the private premove preview.
+function slide(board, move, drop, animate = true) {
   const from = indexOfSquare(move), to = indexOfSquare(move.slice(2));
   const piece = board[from];
+  if (!piece) return board;
   const after = board.slice();
   const moving = [{from, to, start:drop || position(from)}];
   after[from] = null;
   after[to] = move[4] ? piece[0]+move[4] : piece;
-  if (piece[1] === "p" && !board[to] && from%8 !== to%8)
+  if (piece[1] === "p" && !board[to] && from%8 !== to%8 &&
+      board[from - from%8 + to%8] === (piece[0] === "w" ? "bp" : "wp"))
     after[from - from%8 + to%8] = null; // en passant
   if (piece[1] === "k" && Math.abs(from-to) === 2) {
     const rook = to > from ? from+3 : from-4;
@@ -106,7 +107,7 @@ function slide(board, move, drop) {
     after[end] = board[rook];
     after[rook] = null;
   }
-  if (!reducedMotion.matches) {
+  if (animate && !reducedMotion.matches) {
     const begin = Math.max(performance.now(), slides.at(-1)?.end || 0);
     slides.push({board, moving, begin, end:begin+(drop ? 75 : 155)});
   }
@@ -133,14 +134,20 @@ function updateMotion(next) {
 
 const squareCenter = pos => position(indexOfSquare(pos));
 
+// Show queued pieces on their intended squares, including promotions and
+// castling. Only the server commits moves after an opponent actually plays.
+function projectedBoard() {
+  return (game?.premoves || []).reduce((board, move) => slide(board,move,null,false), game?.board);
+}
+
 function draw() {
   if (!size) return;
   const now = performance.now();
   while (slides.length && slides[0].end <= now) slides.shift();
   const animation = slides[0];
-  const board = animation?.board || preview?.board || game?.board || initial;
+  const board = animation?.board || preview?.board || projectedBoard() || initial;
   const drag = pressed?.drag;
-  const queued = game?.premove;
+  const queued = game?.premoves;
   ctx.font = "bold "+Math.max(9,size*.15)+"px system-ui";
   for (let i=0; i<64; i++) {
     const row = Math.floor(i/8), col = i%8;
@@ -149,11 +156,12 @@ function draw() {
     const dark = (row+col)%2;
     ctx.fillStyle = dark ? "#829bbc" : "#eaf0f8";
     if (game?.lastMove?.includes(pos)) ctx.fillStyle = dark ? "#aaa3df" : "#c8bffa";
-    if (queued && (queued.startsWith(pos) || queued.slice(2,4) === pos))
+    if (queued?.some(move => move.startsWith(pos) || move.slice(2,4) === pos))
       ctx.fillStyle = dark ? "#e79470" : "#ffc49b";
     if (selected === pos) ctx.fillStyle = "#b3dffa";
     if (game?.check && piece === game.turn+"k") ctx.fillStyle = "#f79aa7";
     ctx.fillRect(x,y,size+0.5,size+0.5);
+    arrows.highlight(ctx,pos,x,y,size);
     ctx.fillStyle = dark ? "#eaf0f8" : "#526c91";
     if (col===0) {
       ctx.textAlign="left";
@@ -185,7 +193,7 @@ function draw() {
     }
     repaint();
   }
-  if (arrows.draw(ctx, size, squareCenter, now, reducedMotion.matches)) repaint();
+  arrows.draw(ctx, size, squareCenter);
   if (drag) pieceAt(board[indexOfSquare(selected)],drag.x*size,drag.y*size);
 }
 
@@ -223,6 +231,7 @@ if (invite && new RegExp("^" + roomCode.pattern + "$").test(invite)) {
   statusLine.textContent = "For tournaments, enter your name and press Join";
 }
 const timing = () => ({minutes:+el("minutes").value, increment:+el("increment").value});
+setupBots(options => sync("bot",options), timing, statusLine);
 el("host").onclick = () => {
   settings.elements.minutes.value = timing().minutes;
   settings.elements.increment.value = timing().increment;
@@ -343,7 +352,7 @@ function panel() {
   controls(true);
   received=performance.now();
   const g=game, waiting=!g.round;
-  el("event").textContent=g.title || "Chess";
+  el("event").textContent=g.title || (g.bot ? "Bot match" : "Chess");
   const main = document.querySelector("main");
   main.classList.toggle("finished",g.done);
   main.classList.toggle("waiting",waiting);
@@ -362,11 +371,12 @@ function panel() {
   el("arrow-tools").hidden = !g.ready;
   el("resign").hidden=!g.ready || !!g.result || !!g.watching;
   el("premove").hidden = el("resign").hidden || g.turn === g.color;
-  showPremove(g.premove);
+  showPremoves(g.premoves);
+  arrowControls();
   clocks();
   document.querySelector("section").hidden=!g.title;
   if (g.title) renderStandings(g);
-  const turn=g.turn===g.color?"Your turn":"Opponent’s turn";
+  const turn=g.turn===g.color?"Your turn":g.bot?"Bot thinking…":"Opponent’s turn";
   const side = g.color==="w"?"White":"Black";
   const outcome = g.ownResult?.replace(/^(White|Black) wins/, (_,winner) =>
     winner===side ? "You won" : "You lost");
@@ -394,7 +404,10 @@ function reset() {
 
 function updateBoard(next) {
   const sameBoard = next.watching === game?.watching && next.round === game?.round;
-  if (sameBoard && next.ply === game.ply && next.result === game.result) return;
+  if (sameBoard && next.ply === game.ply && next.result === game.result) {
+    if (String(next.premoves) !== String(game.premoves)) clearSelection();
+    return;
+  }
   if (dialog.open) dialog.close("");
   clearArrows();
   updateMotion(next);
@@ -413,7 +426,7 @@ async function sync(action="state", extra={}) {
     while (busy) await new Promise(resolve => setTimeout(resolve,30));
     if (!seat || session !== seat) return;
   }
-  busy = start.disabled = join.querySelector("button").disabled = true;
+  busy = start.disabled = el("play-bot").disabled = join.querySelector("button").disabled = true;
   el("leave").disabled = true;
   try {
     if (!session) {
@@ -444,13 +457,13 @@ async function sync(action="state", extra={}) {
       draw();
     }
     if (action === "move" || action === "premove") {
-      if (game) showPremove(game.premove);
+      if (game) showPremoves(game.premoves);
       if (session) setTimeout(() => sync(), 0);
     }
     statusLine.textContent = error instanceof TypeError || error.name === "TimeoutError"
       ? (session ? "Disconnected. Retrying…" : "Start the server with python dev.py chess") : error.message;
   } finally {
-    busy = start.disabled = join.querySelector("button").disabled = false;
+    busy = start.disabled = el("play-bot").disabled = join.querySelector("button").disabled = false;
     el("leave").disabled = false;
   }
 }
@@ -461,7 +474,7 @@ el("leave").onclick = async () => {
     game?.title && game.round ? "Withdraw from the tournament? Any unfinished game will count as a loss." :
     "Leave this game? You’ll lose your seat.";
   if (game?.done || confirm(message)) {
-    if (!game?.done) {
+    if (!game?.done || game?.bot) {
       busy=true;
       try { await request("leave"); }
       catch (error) { statusLine.textContent=error.message; return; }
@@ -479,27 +492,33 @@ if (location.pathname.includes("/Games/Chess/")) {
   statusLine.textContent = "Run python dev.py chess and open the address it prints.";
   start.disabled = true;
   join.hidden = true;
-  el("host").disabled=true;
+  el("host").disabled=el("play-bot").disabled=true;
 }
 if (session) sync();
-setInterval(() => {
+function poll() {
   if (session && !game?.done && (!pending || dialog.open)) sync();
-}, 1000);
+  setTimeout(poll, game?.bot && !game.done && game.color !== game.turn ? 400 : 1000);
+}
+setTimeout(poll, 1000);
 
-const cancelPremove = el("cancel-premove");
-function showPremove(move) {
-  cancelPremove.hidden = !move;
-  el("premove").firstElementChild.hidden = !!move;
-  if (move) cancelPremove.textContent = "Cancel premove · "+move.slice(0,2)+" → "+move.slice(2);
+function showPremoves(moves = []) {
+  const queue = el("premove");
+  if (!moves.length) {
+    queue.textContent = "Move while you wait to queue up to 10 premoves.";
+    return;
+  }
+  const list = document.createElement("strong");
+  list.textContent = moves.map((m,i) => (i+1)+". "+m.slice(0,2)+"→"+m.slice(2)).join(" · ");
+  queue.replaceChildren(list, "Click an empty square or press Esc to clear the queue.");
 }
 
 // A capture can become possible on the opponent's next move, even on
 // an empty square. Only the server decides whether the reply is legal.
-function canQueue(from, to) {
-  const piece = game.board[from], color = piece[0];
+function canQueue(board, from, to) {
+  const piece = board[from], color = piece[0];
   const dx = to%8 - from%8, dy = Math.floor(to/8) - Math.floor(from/8);
   const x = Math.abs(dx), y = Math.abs(dy);
-  if (from === to) return false;
+  if (from === to || board[to]?.[0] === color) return false;
   switch (piece[1]) {
     case "p": {
       const step = color === "w" ? -1 : 1;
@@ -508,13 +527,13 @@ function canQueue(from, to) {
     }
     case "n": return x*y === 2;
     case "k": return Math.max(x,y) === 1 ||
-      (from === (color === "w" ? 60 : 4) && !y && x === 2 && game.board[dx>0 ? from+3 : from-4] === color+"r");
+      (from === (color === "w" ? 60 : 4) && !y && x === 2 && board[dx>0 ? from+3 : from-4] === color+"r");
     case "r": if (x && y) return false; break;
     case "b": if (x !== y) return false; break;
     case "q": if (x && y && x !== y) return false; break;
   }
   const step = Math.sign(dx) + 8*Math.sign(dy);
-  for (let i=from+step; i!==to; i+=step) if (game.board[i]) return false;
+  for (let i=from+step; i!==to; i+=step) if (board[i]) return false;
   return true;
 }
 
@@ -535,11 +554,25 @@ function pointer(e) {
   return {x:x-.5, y:y-.5, pos};
 }
 
+for (const [color, ink] of Object.entries(arrows.colors)) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.setAttribute("aria-label",color);
+  button.style.backgroundColor = ink;
+  button.onclick = () => { arrows.color = color; arrowControls(); };
+  inks.append(button);
+}
+
 function arrowControls() {
-  clearButton.disabled = !arrows.lines.size && !arrows.anchor;
   arrowButton.setAttribute("aria-pressed", String(arrows.enabled));
-  arrowButton.querySelector("span").textContent = arrows.enabled ? "Done drawing" : "Draw arrows";
+  arrowButton.querySelector("span").textContent = arrows.enabled ? "Done drawing" : "Draw on board";
   canvas.classList.toggle("drawing", arrows.enabled);
+  inks.hidden = !arrows.enabled;
+  for (const button of inks.children)
+    button.setAttribute("aria-pressed",String(button.getAttribute("aria-label") === arrows.color));
+  el("drawing-tip").textContent = arrows.enabled
+    ? "Tap to highlight or drag to draw. Repeat to remove. Finish drawing and tap the board to clear."
+    : "Right-click to highlight or right-drag for arrows. Shift for green, Ctrl for red, Alt for blue. Left-click to clear.";
   repaint();
 }
 
@@ -551,11 +584,10 @@ function clearArrows() {
 
 arrowButton.onclick = () => {
   clearSelection();
-  arrows.anchor = arrows.stroke = null;
+  arrows.stroke = null;
   arrows.enabled = !arrows.enabled;
   arrowControls();
 };
-clearButton.onclick = clearArrows;
 
 // The board uses pointer events. Keep a touch drag from suppressing the
 // next tap on the drawing controls as part of a native scroll gesture.
@@ -575,17 +607,22 @@ canvas.onpointerdown = e => {
     repaint();
     return;
   }
-  if (arrows.lines.size) clearArrows();
+  if (arrows.lines.size || arrows.marks.size) clearArrows();
   if (game.watching || game.result || pending) return;
   slides.length = 0;
   const from = indexOfSquare(pos);
-  const own = game.board[from]?.[0] === game.color;
+  const board = projectedBoard();
+  const own = board[from]?.[0] === game.color;
+  if (game.premoves?.length && !own && !targets.includes(pos)) {
+    cancelSelection();
+    return;
+  }
   const toggle = selected === pos;
   if (own) {
     selected = pos;
     targets = game.turn === game.color
       ? legalTargets(game,pos)
-      : game.board.flatMap((_,i)=>canQueue(from,i) ? [square(i)] : []);
+      : board.flatMap((_,i)=>canQueue(board,from,i) ? [square(i)] : []);
   }
   if (!selected) return;
   pressed = {id:e.pointerId, own, toggle, x:e.clientX, y:e.clientY};
@@ -621,10 +658,8 @@ canvas.onpointercancel = canvas.onlostpointercapture = e => {
 canvas.onpointerup = async e => {
   if (arrows.stroke?.id === e.pointerId) {
     const point = pointer(e);
-    const {right, moved, from} = arrows.stroke;
     arrows.finish(point);
     arrowControls();
-    if (right && !moved && point.pos === from) cancelSelection();
     return;
   }
   if (pressed?.id !== e.pointerId || e.button !== 0) return;
@@ -635,10 +670,13 @@ canvas.onpointerup = async e => {
   if (drop.pos === selected && !drag && !toggle) return;
   const valid = targets.includes(drop.pos);
   const move = selected + drop.pos;
-  const piece = game.board[indexOfSquare(selected)];
+  const piece = projectedBoard()[indexOfSquare(selected)];
   clearSelection();
   draw();
-  if (!valid) return;
+  if (!valid) {
+    if (toggle && !drag) cancelSelection();
+    return;
+  }
 
   const {ply,round,turn,color} = game;
   const queue = turn !== color;
@@ -655,8 +693,12 @@ canvas.onpointerup = async e => {
     while (busy) await new Promise(resolve => setTimeout(resolve,20));
     if (!session || game.ply !== ply || game.round !== round || game.result || game.watching) return;
     if (queue) {
-      showPremove(choice);
-      await sync("premove",{move:choice,ply,round});
+      if (game.premoves?.length >= 10) {
+        statusLine.textContent = "Premove queue full";
+        return;
+      }
+      showPremoves([...(game.premoves || []),choice]);
+      await sync("premove",{move:choice,ply,round,append:true});
     } else {
       preview = {move:choice, board:slide(game.board,choice,drag && drop)};
       draw();
@@ -668,13 +710,12 @@ canvas.onpointerup = async e => {
 function cancelSelection() {
   clearSelection();
   draw();
-  if (!cancelPremove.hidden && game?.ready && !game.result && !game.watching && game.turn !== game.color)
+  if (game?.premoves?.length && game.ready && !game.result && !game.watching && game.turn !== game.color)
     sync("premove",{move:null,ply:game.ply,round:game.round});
 }
-cancelPremove.onclick = cancelSelection;
 canvas.oncontextmenu = e => e.preventDefault();
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || dialog.open || setup.open) return;
-  if (arrows.enabled || arrows.stroke || arrows.lines.size) clearArrows();
-  else cancelSelection();
+  clearArrows();
+  cancelSelection();
 });

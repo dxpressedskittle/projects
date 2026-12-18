@@ -101,15 +101,13 @@ button:disabled { cursor:default; opacity:.55; }
 .quiet:hover { background:var(--wash); }
 #room-code { text-transform:uppercase; letter-spacing:.1em; }
 #room-code::placeholder { text-transform:none; letter-spacing:normal; }
-#arrow-tools { display:flex; gap:8px; }
+#arrow-tools { display:grid; gap:8px; }
 #arrow-tools button { touch-action:manipulation; }
 #draw-arrows { flex:1; display:flex; justify-content:center; align-items:center; gap:6px; }
 #draw-arrows[aria-pressed=true] { color:white; background:var(--navy); }
 #canvas.drawing { cursor:crosshair; }
 #canvas.dragging { cursor:grabbing; }
 #premove { font-size:14px; color:var(--muted); }
-#cancel-premove { width:100%; background:#fff1ea; border-color:#e9ad97; color:#853915; }
-#cancel-premove:hover { background:#ffe1d1; }
 #resign { color:#9b3247; }
 #leave { min-height:36px; padding:6px 12px; }
 :focus-visible { outline:3px solid #527adb; outline-offset:2px; }
@@ -152,3 +150,21 @@ summary { cursor:pointer; font-weight:600; }
   #lobby,.waiting aside,.bye aside { order:-1; }
   .table-scroll { max-height:38vh; }
 }
+.opponent { display:flex; align-items:center; gap:14px; padding:12px 16px; background:var(--wash); border-radius:10px; color:var(--navy); }
+.opponent > span { font:46px/1 serif; }
+.opponent strong { font-size:21px; }
+#bot-tier, #bot-settings small, #drawing-tip { font-size:14px; color:var(--muted); }
+.level, #inks, #bot-settings fieldset { display:flex; align-items:center; gap:10px; }
+.level button { font-size:20px; padding:4px; width:42px; flex:none; }
+#bot-level { accent-color:var(--navy); cursor:pointer; margin:0; padding:0; }
+#bot-settings fieldset { margin:0; padding:0; border:0; min-width:0; }
+#bot-settings legend { font-size:14px; font-weight:600; margin-bottom:6px; }
+#bot-settings fieldset label { flex:1; position:relative; text-align:center; padding:10px 2px; border:1px solid #c5cfdd; border-radius:7px; cursor:pointer; }
+#bot-settings fieldset label:has(:checked) { background:var(--wash); border-color:var(--navy); }
+#bot-settings fieldset label:focus-within { outline:2px solid #527adb; }
+#bot-settings fieldset input { position:absolute; width:1px; opacity:0; }
+#inks { justify-content:space-evenly; }
+#inks button { width:42px; border-radius:50%; border:7px solid white; }
+#inks button[aria-pressed=true] { box-shadow:0 0 0 2px var(--navy); }
+#premove { overflow-wrap:anywhere; }
+#premove strong { display:block; margin-bottom:4px; color:var(--navy); }

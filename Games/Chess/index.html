@@ -26,6 +26,33 @@
         <button>Create lobby</button><button type="button" class="quiet" id="cancel">Cancel</button>
       </form>
     </dialog>
+    <dialog id="bot-picker" aria-labelledby="bot-heading">
+      <form id="bot-settings">
+        <h2 id="bot-heading">Play a bot</h2>
+        <div class="opponent">
+          <span aria-hidden="true">♞︎</span>
+          <div aria-live="polite"><strong id="bot-name"></strong><div id="bot-tier"></div></div>
+        </div>
+        <div class="level">
+          <button class="quiet" type="button" id="weaker" aria-label="Lower rating">−</button>
+          <input type="range" min="0" step="1" id="bot-level" aria-label="Bot rating">
+          <button class="quiet" type="button" id="stronger" aria-label="Higher rating">+</button>
+        </div>
+        <small>Estimated Elo in 200-point steps. Max plays at full strength for the time available.</small>
+        <fieldset>
+          <legend>Play as</legend>
+          <label><input type="radio" name="color" value="w" checked>White</label>
+          <label><input type="radio" name="color" value="random">Random</label>
+          <label><input type="radio" name="color" value="b">Black</label>
+        </fieldset>
+        <div class="timing">
+          <label>Minutes each<input name="minutes" type="number" min="1" max="60" required></label>
+          <label>Extra seconds<input name="increment" type="number" min="0" max="30" required></label>
+        </div>
+        <button>Start game</button>
+        <button type="button" class="quiet" id="bot-back">Back</button>
+      </form>
+    </dialog>
     <main>
       <div id="board">
         <div id="black" class="player" hidden></div>
@@ -51,6 +78,7 @@
             <label>Extra seconds<input id="increment" type="number" min="0" max="30" value="0"></label>
           </div>
           <button id="start-match" type="button">Start match</button>
+          <button id="play-bot" class="quiet" type="button">Play a bot</button>
           <button id="host" class="quiet" type="button">Host tournament</button>
         </div>
       </div>
@@ -63,19 +91,16 @@
         <button id="begin" hidden>Start tournament</button>
         <label id="watch-panel" hidden>View board<select id="watch"></select></label>
         <div id="arrow-tools" hidden>
-          <button id="draw-arrows" type="button" class="quiet" aria-pressed="false"
-                  title="Right-drag or tap two squares in drawing mode">
+          <button id="draw-arrows" type="button" class="quiet" aria-pressed="false">
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
               <path d="M4 16 16 4M6 4h10v10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
-            <span>Draw arrows</span>
+            <span>Draw on board</span>
           </button>
-          <button id="clear-arrows" type="button" class="quiet" aria-label="Clear arrows" disabled>Clear</button>
+          <div id="inks" hidden aria-label="Drawing colors" role="group"></div>
+          <small id="drawing-tip"></small>
         </div>
-        <div id="premove" hidden>
-          <span>Move during your opponent’s turn to queue a premove.</span>
-          <button type="button" class="quiet" id="cancel-premove" hidden></button>
-        </div>
+        <div id="premove" hidden></div>
         <button class="quiet" id="resign" hidden>Resign</button>
         <section hidden>
           <div class="section-head"><h3>Standings</h3><span id="my-rank"></span></div>
@@ -94,6 +119,7 @@
     </main>
 
     <script src="arrows.js"></script>
+    <script src="bots.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
